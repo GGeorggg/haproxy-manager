@@ -83,7 +83,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ steps.prep.outputs.owner }}/${{ steps.prep.outputs.repo }}
+          images: ${{ env.REGISTRY }}/${{ steps.prep.outputs.repo }}
           # The action adds "latest" by itself to any type=ref,event=tag build
           # (flavor latest=auto), prerelease or not, so the rule below was
           # never the only say: 1.100.0-beta.1's tag build moved latest anyway.
@@ -143,7 +143,7 @@ jobs:
             echo "== $platform =="
             docker run -d --name check --platform "$platform" \
               -e HAM_ADMIN_PASSWORD=checkonly \
-              "${REGISTRY}/${{ steps.prep.outputs.owner }}/${{ steps.prep.outputs.repo }}:${{ steps.version.outputs.value }}"
+              "${REGISTRY}/${{ steps.prep.outputs.repo }}:${{ steps.version.outputs.value }}"
             for i in $(seq 60); do
               if docker exec check curl -fsS http://127.0.0.1:8080/api/whoami >/dev/null 2>&1; then
                 echo "   the UI answered"
