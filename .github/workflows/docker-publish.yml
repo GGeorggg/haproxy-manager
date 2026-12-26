@@ -50,16 +50,16 @@ jobs:
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
-
+        uses: actions/checkout@v7
+     
       - name: Read the version
         id: version
         run: echo "value=$(tr -d ' \n' < VERSION)" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         if: github.event_name != 'pull_request'
-        uses: docker/setup-qemu-action@v3
-
+        uses: docker/setup-qemu-action@v4
+      
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -128,7 +128,7 @@ jobs:
           if [ "${{ github.event_name }}" = pull_request ]; then
             platforms=linux/amd64
           else
-            platforms="linux/amd64 linux/arm64"
+            platforms="linux/amd64 linux/arm64 linux/arm/v7"
           fi
           echo "## Image contents" >> "$GITHUB_STEP_SUMMARY"
           for platform in $platforms; do
