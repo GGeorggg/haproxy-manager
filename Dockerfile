@@ -16,6 +16,10 @@ FROM debian:trixie-slim
 # at whatever branch it shipped with and backports only security fixes, so the
 # stock package is always an old LTS. That repository tracks one branch per
 # suite, for amd64 and arm64, and publishes each point release as it comes.
+#
+# It has nothing for 32-bit ARM, so linux/arm/v7 takes Debian's own package:
+# an older LTS branch (3.0 on trixie), and HAPROXY_BRANCH and HAPROXY_PIN do
+# not apply there.
 ARG HAPROXY_BRANCH=3.4
 # Normally empty: the newest point release of the branch. Set to one point
 # release when the newest cannot be installed -- 3.4.9-1~bpo13+1 was built
@@ -48,11 +52,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         gnupg \
-    && curl -fsSL https://haproxy.debian.net/haproxy-archive-keyring.gpg \
-        --create-dirs --output /etc/apt/keyrings/haproxy-archive-keyring.gpg \
-    && . /etc/os-release \
-    && echo "deb [signed-by=/etc/apt/keyrings/haproxy-archive-keyring.gpg] https://haproxy.debian.net ${VERSION_CODENAME}-backports-${HAPROXY_BRANCH} main" \
-        > /etc/apt/sources.list.d/haproxy.list \
+    && if [ "$(dpkg --print-architecture)" = armhf ]; then \
+        haproxy_pkg=haproxy; \
+    else \
+        curl -fsSL https://haproxy.debian.net/haproxy-archive-keyring.gpg \
+            --create-dirs --output /etc/apt/keyrings/haproxy-archive-keyring.gpg \
+        && . /etc/os-release \
+        && echo "deb [signed-by=/etc/apt/keyrings/haproxy-archive-keyring.gpg] https://haproxy.debian.net ${VERSION_CODENAME}-backports-${HAPROXY_BRANCH} main" \
+            > /etc/apt/sources.list.d/haproxy.list \
+        && haproxy_pkg="haproxy=${HAPROXY_PIN:-${HAPROXY_BRANCH}.}*"; \
+    fi \
     # CrowdSec's SPOA bouncer, from CrowdSec's own repository. Its Debian 13
     # suite is empty; the bookworm build is a static Go binary with one
     # trivial dependency and runs here unchanged. Installed, not started: the
@@ -77,7 +86,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-flask \
         python3-requests \
         python3-waitress \
-        "haproxy=${HAPROXY_PIN:-${HAPROXY_BRANCH}.}*" \
+        "$haproxy_pkg" \
         crowdsec-haproxy-spoa-bouncer \
         cloudflared \
         keepalived \

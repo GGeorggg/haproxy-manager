@@ -6,8 +6,8 @@ name: Build and publish the container image
 #   ghcr.io/<owner>/haproxy-manager:1.46       the contents of VERSION
 #   ghcr.io/<owner>/haproxy-manager:sha-abc123 one exact commit
 #
-# amd64 builds natively; arm64 builds under QEMU emulation, which is slower but
-# needs no self-hosted runner. Nothing here needs a secret: GITHUB_TOKEN can
+# amd64 builds natively; arm64 and arm/v7 build under QEMU emulation, which is
+# slower but needs no self-hosted runner. Nothing here needs a secret: GITHUB_TOKEN can
 # write to the registry once `packages: write` is granted below.
 #
 # The image is also rebuilt once a week whether or not anything was pushed, and
@@ -108,7 +108,7 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.value }}
 
       # A pull request builds one architecture into the local daemon, so the
-      # check below can start it; everything else builds both and publishes.
+      # check below can start it; everything else builds all three and publishes.
       # The scheduled build starts from nothing: no layer cache, and a fresh
       # pull of the base image.
       - name: Build and push
@@ -117,7 +117,7 @@ jobs:
           DOCKER_BUILD_RECORD_RETENTION_DAYS: 7   # the build record artifact; default 90 days
         with:
           context: .
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64,linux/arm/v7' }}
           push: ${{ github.event_name != 'pull_request' }}
           load: ${{ github.event_name == 'pull_request' }}
           pull: true
@@ -127,10 +127,10 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Proof the image runs on both architectures, rather than assuming a
+      # Proof the image runs on every architecture, rather than assuming a
       # successful build means a working container -- and a record, in the
       # run's summary, of what it carries.
-      - name: Check both architectures start and answer
+      - name: Check every architecture starts and answers
         run: |
           set -eu
           if [ "${{ github.event_name }}" = pull_request ]; then

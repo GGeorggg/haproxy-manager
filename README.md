@@ -33,7 +33,7 @@ sudo apt-get install -y ./haproxy-manager_2.7.0_all.deb
 # or the install script, on any Debian-based server
 curl -fsSL https://raw.githubusercontent.com/avandeputte/haproxy-manager/main/install.sh | sudo bash
 
-# or in Docker (linux/amd64 and linux/arm64)
+# or in Docker (linux/amd64, linux/arm64 and linux/arm/v7)
 docker run -d --network host --cap-add NET_ADMIN --cap-add NET_BROADCAST --cap-add NET_RAW \
   -v ham-data:/var/lib/haproxy-manager -v ham-acme:/var/lib/acme.sh \
   -v ham-haproxy:/etc/haproxy -v ham-keepalived:/etc/keepalived \
@@ -92,7 +92,7 @@ troubleshooting.
 
 ## Docker
 
-Multi-architecture images (**linux/amd64** and **linux/arm64**) are published to
+Multi-architecture images (**linux/amd64**, **linux/arm64** and **linux/arm/v7**) are published to
 the GitHub Container Registry:
 
 ```bash
