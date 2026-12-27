@@ -34,6 +34,7 @@ import socket
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from .base import (CROWDSEC_BIN, CROWDSEC_BOUNCER_CFG, CROWDSEC_HTML, CROWDSEC_SPOE, DATA_DIR, PORT,
@@ -296,6 +297,8 @@ def ensure_service(cfg, changed=False):
 # A node that must not carry the bouncer: install.sh --without-crowdsec
 # leaves this behind, and the install below honours it.
 NOT_WANTED = DATA_DIR / "crowdsec-not-wanted"
+# Left by the Dockerfile in an image built without the bouncer (arm/v7).
+NO_BOUNCER_IMAGE = Path("/usr/local/share/ham-no-crowdsec-bouncer")
 # When an install last failed, so a node that cannot reach the repository
 # is not made to try at every start.
 TRIED = DATA_DIR / "crowdsec-install-tried"
@@ -720,6 +723,8 @@ def install():
     """Put the bouncer on this node from CrowdSec's repository: (ok, output)."""
     if installed():
         return True, "the bouncer is already installed"
+    if NO_BOUNCER_IMAGE.exists():
+        return False, "this image is built without the CrowdSec bouncer"
     if shutil.which("apt-get"):
         script = APT_INSTALL
     elif shutil.which("dnf") or shutil.which("yum"):

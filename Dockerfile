@@ -19,7 +19,8 @@ FROM debian:trixie-slim
 #
 # It has nothing for 32-bit ARM, so linux/arm/v7 takes Debian's own package:
 # an older LTS branch (3.0 on trixie), and HAPROXY_BRANCH and HAPROXY_PIN do
-# not apply there.
+# not apply there. arm/v7 also leaves out the CrowdSec bouncer, to suit
+# small devices.
 ARG HAPROXY_BRANCH=3.4
 # Normally empty: the newest point release of the branch. Set to one point
 # release when the newest cannot be installed -- 3.4.9-1~bpo13+1 was built
@@ -54,26 +55,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         gnupg \
     && if [ "$(dpkg --print-architecture)" = armhf ]; then \
         haproxy_pkg=haproxy; \
+        crowdsec_pkg=; \
     else \
         curl -fsSL https://haproxy.debian.net/haproxy-archive-keyring.gpg \
             --create-dirs --output /etc/apt/keyrings/haproxy-archive-keyring.gpg \
         && . /etc/os-release \
         && echo "deb [signed-by=/etc/apt/keyrings/haproxy-archive-keyring.gpg] https://haproxy.debian.net ${VERSION_CODENAME}-backports-${HAPROXY_BRANCH} main" \
             > /etc/apt/sources.list.d/haproxy.list \
-        && haproxy_pkg="haproxy=${HAPROXY_PIN:-${HAPROXY_BRANCH}.}*"; \
+        && haproxy_pkg="haproxy=${HAPROXY_PIN:-${HAPROXY_BRANCH}.}*" \
+        # CrowdSec's SPOA bouncer, from CrowdSec's own repository. Its Debian 13
+        # suite is empty; the bookworm build is a static Go binary with one
+        # trivial dependency and runs here unchanged. Installed, not started: the
+        # app starts it once CrowdSec is switched on.
+        # The slim image drops /usr/share/doc, and the bouncer's post-install
+        # copies its example engine from there; let that one package keep it
+        # (read after the image's own exclude, which is why the name sorts last).
+        && echo "path-include /usr/share/doc/crowdsec-haproxy-spoa-bouncer/*" > /etc/dpkg/dpkg.cfg.d/zz-crowdsec \
+        && curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor -o /etc/apt/keyrings/crowdsec.gpg \
+        && gpg --show-keys --with-colons /etc/apt/keyrings/crowdsec.gpg | grep -q '^fpr:::::::::6A89E3C2303A901A889971D3376ED5326E93CD0C:' \
+        && echo "deb [signed-by=/etc/apt/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/debian/ bookworm main" \
+            > /etc/apt/sources.list.d/crowdsec.list \
+        && crowdsec_pkg=crowdsec-haproxy-spoa-bouncer; \
     fi \
-    # CrowdSec's SPOA bouncer, from CrowdSec's own repository. Its Debian 13
-    # suite is empty; the bookworm build is a static Go binary with one
-    # trivial dependency and runs here unchanged. Installed, not started: the
-    # app starts it once CrowdSec is switched on.
-    # The slim image drops /usr/share/doc, and the bouncer's post-install
-    # copies its example engine from there; let that one package keep it
-    # (read after the image's own exclude, which is why the name sorts last).
-    && echo "path-include /usr/share/doc/crowdsec-haproxy-spoa-bouncer/*" > /etc/dpkg/dpkg.cfg.d/zz-crowdsec \
-    && curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor -o /etc/apt/keyrings/crowdsec.gpg \
-    && gpg --show-keys --with-colons /etc/apt/keyrings/crowdsec.gpg | grep -q '^fpr:::::::::6A89E3C2303A901A889971D3376ED5326E93CD0C:' \
-    && echo "deb [signed-by=/etc/apt/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/debian/ bookworm main" \
-        > /etc/apt/sources.list.d/crowdsec.list \
     # cloudflared, from Cloudflare's own repository, for services published
     # through a Cloudflare Tunnel. Installed, not started: the app starts it
     # once Cloudflare is switched on. The key is held to its fingerprint.
@@ -87,7 +90,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-requests \
         python3-waitress \
         "$haproxy_pkg" \
-        crowdsec-haproxy-spoa-bouncer \
+        $crowdsec_pkg \
         cloudflared \
         keepalived \
         openssl \
@@ -150,6 +153,14 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/supervisord.conf /etc/supervisor/supervisord.conf
 RUN chmod 0755 /usr/local/bin/systemctl /usr/local/bin/haproxy-run /usr/local/bin/crowdsec-run /usr/local/bin/cloudflared-run \
                /usr/local/bin/entrypoint.sh /usr/local/bin/ham-syslogd
+
+# Without the bouncer (arm/v7) its program has to go too: supervisord will not
+# start when a program names a user that does not exist. The marker stops the
+# app from installing the bouncer itself.
+RUN if [ "$(dpkg --print-architecture)" = armhf ]; then \
+        sed -i '/^\[program:crowdsec-spoa-bouncer\]/,/^$/d' /etc/supervisor/supervisord.conf \
+        && touch /usr/local/share/ham-no-crowdsec-bouncer; \
+    fi
 
 ENV HAM_DATA_DIR=/var/lib/haproxy-manager \
     HAM_CERT_DIR=/etc/haproxy/certs \
