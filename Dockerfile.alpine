@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Alex Van de Putte
+# haproxy-manager for small linux/arm/v7 devices (MikroTik and the like).
+#
+# Against the main Dockerfile: Alpine instead of Debian, s6 instead of
+# supervisord, BusyBox syslogd instead of docker/syslogd.py, and no
+# Keepalived, CrowdSec bouncer or AD CS support.
+FROM alpine:3.24
+
+ARG ACME_VERSION=3.1.8
+ARG ACME_SHA256=86aaff8ad8b4fd1c93a3fd376d2f7a90640d904fd84ccb28fdb60bdd72a1a3a7
+# A plain file from GitHub, held to the digest in the release notes. armv7
+# only: change both the file name and the digest for another architecture.
+ARG CLOUDFLARED_VERSION=2026.11.2
+ARG CLOUDFLARED_SHA256=ab8dda127892266ef25d9787ea43be2314832204e2e32272901ae36010454684
+
+RUN apk add --no-cache \
+        ca-certificates curl tzdata openssl socat \
+        python3 py3-flask py3-requests py3-waitress \
+        haproxy s6 setpriv iproute2 iputils-arping \
+    && curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-armhf" \
+        -o /usr/bin/cloudflared \
+    && echo "${CLOUDFLARED_SHA256}  /usr/bin/cloudflared" | sha256sum -c - \
+    && chmod 0755 /usr/bin/cloudflared
+
+RUN curl -fsSL "https://github.com/acmesh-official/acme.sh/archive/refs/tags/${ACME_VERSION}.tar.gz" \
+        -o /tmp/acme.tar.gz \
+    && echo "${ACME_SHA256}  /tmp/acme.tar.gz" | sha256sum -c - \
+    && mkdir -p /tmp/acme \
+    && tar -xzf /tmp/acme.tar.gz -C /tmp/acme --strip-components=1 \
+    && cd /tmp/acme \
+    && ./acme.sh --install --nocron --noprofile \
+        --home /opt/acme.sh --config-home /opt/acme.sh \
+    && rm -rf /tmp/acme /tmp/acme.tar.gz
+
+WORKDIR /opt/haproxy-manager
+COPY app.py VERSION ./
+COPY ham/ ./ham/
+COPY static/ ./static/
+
+COPY docker/entrypoint.sh docker/haproxy-run docker/cloudflared-run /usr/local/bin/
+COPY docker/alpine/systemctl docker/alpine/ham-start /usr/local/bin/
+COPY docker/alpine/services/ /etc/ham/services/
+# The markers stop the app from trying to install what this image leaves out.
+RUN chmod 0755 /usr/local/bin/* /etc/ham/services/*/run \
+    && touch /usr/local/share/ham-no-crowdsec-bouncer /usr/local/share/ham-no-adcs
+
+ENV HAM_DATA_DIR=/var/lib/haproxy-manager \
+    HAM_CERT_DIR=/etc/haproxy/certs \
+    HAM_HAPROXY_CFG=/etc/haproxy/haproxy.cfg \
+    HAM_KEEPALIVED_CFG=/etc/keepalived/keepalived.conf \
+    HAM_ACME_HOME=/var/lib/acme.sh \
+    HAM_ACME_SH=/var/lib/acme.sh/acme.sh \
+    HAM_LISTEN=0.0.0.0 \
+    HAM_PORT=8080
+
+EXPOSE 8080 9080
+VOLUME ["/var/lib/haproxy-manager", "/var/lib/acme.sh", "/etc/haproxy"]
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${HAM_PORT}/api/whoami" >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["/usr/local/bin/ham-start"]

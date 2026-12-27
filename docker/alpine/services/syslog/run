@@ -1,0 +1,2 @@
+#!/bin/sh
+exec busybox syslogd -n -S -s 4096 -b 1 -O /var/log/ham-syslog.log

@@ -1,0 +1,3 @@
+#!/bin/sh
+touch /var/log/ham-syslog.log
+exec tail -n 0 -F /var/log/ham-syslog.log

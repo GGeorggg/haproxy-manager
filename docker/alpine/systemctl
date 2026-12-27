@@ -1,0 +1,41 @@
+#!/bin/sh
+# systemctl(1) shim for the Alpine image: the calls the app makes, on s6.
+set -u
+action="${1:-}"
+case "$action" in
+    daemon-reload|enable|disable|is-enabled) exit 0 ;;
+esac
+unit="${2:-}"
+unit="${unit%.service}"
+dir="${HAM_SERVICE_DIR:-/run/service}/$unit"
+
+is() { [ "$(s6-svstat -o "$1" "$dir" 2>/dev/null)" = true ]; }
+start() { s6-svc -u "$dir"; }
+stop() { s6-svc -T 20000 -wD -d "$dir"; }
+
+if [ -z "$unit" ] || [ ! -d "$dir" ]; then
+    [ "$action" = is-active ] && { echo unknown; exit 4; }
+    echo "systemctl shim: no service '$unit' in this image" >&2
+    exit 1
+fi
+
+case "$action" in
+    is-active)
+        if is up; then echo active; exit 0; fi
+        if is wantedup; then echo failed; exit 3; fi
+        echo inactive; exit 3 ;;
+    reload|reload-or-restart|try-restart)
+        if is up; then
+            # HAProxy's master reloads on USR2 and keeps its connections
+            if [ "$unit" = haproxy ]; then s6-svc -2 "$dir"; else stop && start; fi
+        else
+            [ "$action" = try-restart ] || start
+        fi ;;
+    restart) stop && start ;;
+    start) start ;;
+    stop) stop ;;
+    status) s6-svstat "$dir" ;;
+    *)
+        echo "systemctl shim: unsupported action '$action'" >&2
+        exit 1 ;;
+esac

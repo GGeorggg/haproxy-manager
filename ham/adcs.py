@@ -32,6 +32,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from .base import A2C_DIRS, A2C_PORT, A2C_STATE, DATA_DIR, app, log
 from .util import run_script
@@ -559,6 +560,8 @@ RETRY_AFTER = 6 * 3600
 # inside the package manager's own run, which can hold its lock for longer
 # than one attempt waits; and at boot the network may not be up yet.
 STARTUP_TRIES = (0, 180, 600)
+# Left by Dockerfile.alpine in an image built without AD CS support.
+NO_ADCS_IMAGE = Path("/usr/local/share/ham-no-adcs")
 # One install at a time, and whoever else needs it waits for that one.
 _installing = threading.Lock()
 # Impacket's package brings example scripts -- secretsdump and the like --
@@ -605,6 +608,8 @@ def install():
     """Put acme2certifier on this node from its GitHub release: (ok, output)."""
     if installed():
         return True, "acme2certifier is already installed"
+    if NO_ADCS_IMAGE.exists():
+        return False, "this image is built without AD CS support"
     if shutil.which("apt-get"):
         script = APT_INSTALL
     elif shutil.which("dnf") or shutil.which("yum"):
@@ -650,6 +655,8 @@ def wanted(cfg):
 def startup():
     """At startup: a node that lacks acme2certifier gets it, whether or not an
     account uses it yet. The image has it, so there this does nothing."""
+    if NO_ADCS_IMAGE.exists():
+        return
     try:
         for wait in STARTUP_TRIES:
             time.sleep(wait)

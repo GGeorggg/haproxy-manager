@@ -6,7 +6,7 @@ name: Build and publish the container image
 #   ghcr.io/<owner>/haproxy-manager:1.46       the contents of VERSION
 #   ghcr.io/<owner>/haproxy-manager:sha-abc123 one exact commit
 #
-# amd64 builds natively; arm64 and arm/v7 build under QEMU emulation, which is
+# amd64 builds natively; arm64 and arm/v7 (from Dockerfile.alpine) build under QEMU emulation, which is
 # slower but needs no self-hosted runner. Nothing here needs a secret: GITHUB_TOKEN can
 # write to the registry once `packages: write` is granted below.
 #
@@ -31,6 +31,7 @@ on:
   pull_request:
     paths:
       - Dockerfile
+      - Dockerfile.alpine
       - 'docker/**'
       - .github/workflows/docker-publish.yml
   schedule:
@@ -56,7 +57,6 @@ jobs:
         run: echo "value=$(tr -d ' \n' < VERSION)" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
-        if: github.event_name != 'pull_request'
         uses: docker/setup-qemu-action@v4
       
       - name: Set up Buildx
@@ -108,7 +108,7 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.value }}
 
       # A pull request builds one architecture into the local daemon, so the
-      # check below can start it; everything else builds all three and publishes.
+      # check below can start it; everything else publishes all three.
       # The scheduled build starts from nothing: no layer cache, and a fresh
       # pull of the base image.
       - name: Build and push
@@ -117,7 +117,7 @@ jobs:
           DOCKER_BUILD_RECORD_RETENTION_DAYS: 7   # the build record artifact; default 90 days
         with:
           context: .
-          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64,linux/arm/v7' }}
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           push: ${{ github.event_name != 'pull_request' }}
           load: ${{ github.event_name == 'pull_request' }}
           pull: true
@@ -126,6 +126,33 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # 32-bit ARM has its own Dockerfile, so it is built by itself and then
+      # added to the tags the build above pushed. A pull request only builds it.
+      - name: Build arm/v7 (Alpine)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.alpine
+          platforms: linux/arm/v7
+          push: ${{ github.event_name != 'pull_request' }}
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          tags: ${{ env.REGISTRY }}/${{ steps.prep.outputs.repo }}:${{ steps.version.outputs.value }}-armv7
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=armv7
+          cache-to: type=gha,scope=armv7,mode=max
+
+      - name: Add arm/v7 to the published tags
+        if: github.event_name != 'pull_request'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          ARM: ${{ env.REGISTRY }}/${{ steps.prep.outputs.repo }}:${{ steps.version.outputs.value }}-armv7
+        run: |
+          set -eu
+          for tag in $TAGS; do
+            docker buildx imagetools create --append -t "$tag" "$ARM"
+          done
 
       # Proof the image runs on every architecture, rather than assuming a
       # successful build means a working container -- and a record, in the
@@ -138,10 +165,12 @@ jobs:
           else
             platforms="linux/amd64 linux/arm64 linux/arm/v7"
           fi
+          pull="--pull=always"
+          [ "${{ github.event_name }}" = pull_request ] && pull=
           echo "## Image contents" >> "$GITHUB_STEP_SUMMARY"
           for platform in $platforms; do
             echo "== $platform =="
-            docker run -d --name check --platform "$platform" \
+            docker run -d --name check $pull --platform "$platform" \
               -e HAM_ADMIN_PASSWORD=checkonly \
               "${REGISTRY}/${{ steps.prep.outputs.repo }}:${{ steps.version.outputs.value }}"
             for i in $(seq 60); do
@@ -160,7 +189,7 @@ jobs:
               echo '```'
               docker exec check sh -c '. /etc/os-release; echo "$PRETTY_NAME"'
               docker exec check haproxy -v | head -1
-              docker exec check keepalived --version 2>&1 | head -1
+              docker exec check sh -c 'command -v keepalived >/dev/null && keepalived --version 2>&1 | head -1 || true'
               docker exec check /opt/acme.sh/acme.sh --version | tail -1 | sed 's/^/acme.sh /'
               docker exec check python3 --version
               echo '```'

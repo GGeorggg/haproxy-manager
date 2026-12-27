@@ -1,0 +1,7 @@
+#!/bin/sh
+# Copy the service definitions to a writable place and let s6 run them.
+set -eu
+rm -rf /run/service
+mkdir -p /run/service
+cp -a /etc/ham/services/. /run/service/
+exec s6-svscan /run/service

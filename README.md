@@ -93,7 +93,8 @@ troubleshooting.
 ## Docker
 
 Multi-architecture images (**linux/amd64**, **linux/arm64** and **linux/arm/v7**) are published to
-the GitHub Container Registry. The arm/v7 image has no CrowdSec bouncer.
+the GitHub Container Registry. The arm/v7 image is built from
+`Dockerfile.alpine` and has no Keepalived, CrowdSec bouncer or AD CS support.
 
 ```bash
 docker pull ghcr.io/avandeputte/haproxy-manager:latest   # or :2.7.0 to pin

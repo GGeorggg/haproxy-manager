@@ -89,8 +89,8 @@ jobs:
           acme_sha=$(sha256sum /tmp/acme.tgz | cut -d' ' -f1)
           a2c_sha=$(sha256sum /tmp/a2c.deb | cut -d' ' -f1)
           sed -i "s/^ARG HAPROXY_BRANCH=.*/ARG HAPROXY_BRANCH=$WANT_HAPROXY/" Dockerfile
-          sed -i "s/^ARG ACME_VERSION=.*/ARG ACME_VERSION=$WANT_ACME/" Dockerfile
-          sed -i "s/^ARG ACME_SHA256=.*/ARG ACME_SHA256=$acme_sha/" Dockerfile
+          sed -i "s/^ARG ACME_VERSION=.*/ARG ACME_VERSION=$WANT_ACME/" Dockerfile Dockerfile.alpine
+          sed -i "s/^ARG ACME_SHA256=.*/ARG ACME_SHA256=$acme_sha/" Dockerfile Dockerfile.alpine
           sed -i "s/^ACME_VERSION=\"\${HAM_ACME_VERSION:-[0-9.]*}\"/ACME_VERSION=\"\${HAM_ACME_VERSION:-$WANT_ACME}\"/" install.sh
           sed -i "s/^ARG A2C_VERSION=.*/ARG A2C_VERSION=$WANT_A2C/" Dockerfile
           sed -i "s/^ARG A2C_SHA256=.*/ARG A2C_SHA256=$a2c_sha/" Dockerfile
